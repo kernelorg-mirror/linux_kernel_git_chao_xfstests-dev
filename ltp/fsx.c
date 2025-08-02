@@ -206,7 +206,8 @@ int	o_direct;			/* -Z */
 int	aio = 0;
 int	uring = 0;
 int	mark_nr = 0;
-int	dontcache_io = 1;
+int	read_dontcache_io = 1;
+int	write_dontcache_io = 1;
 int	hugepages = 0;                  /* -h flag */
 int	do_atomic_writes = 1;		/* -a flag disables */
 
@@ -2111,7 +2112,7 @@ do_preallocate(unsigned offset, unsigned length, int keep_size, int unshare)
 #endif
 
 int
-test_dontcache_io(void)
+test_read_dontcache_io(void)
 {
 	char buf[4096];
 	struct iovec iov = { .iov_base = buf, .iov_len = sizeof(buf) };
@@ -2123,7 +2124,27 @@ test_dontcache_io(void)
 		if (!quiet)
 			fprintf(stderr,
 				"main: filesystem does not support "
-				"dontcache IO, disabling!\n");
+				"read dontcache IO, disabling!\n");
+		return 0;
+	}
+
+	return 1;
+}
+
+int
+test_write_dontcache_io(void)
+{
+	char buf[4096];
+	struct iovec iov = { .iov_base = buf, .iov_len = sizeof(buf) };
+	int ret, e;
+
+	ret = pwritev2(fd, &iov, 1, 0, RWF_DONTCACHE);
+	e = ret < 0 ? errno : 0;
+	if (e == EOPNOTSUPP) {
+		if (!quiet)
+			fprintf(stderr,
+				"main: filesystem does not support "
+				"write dontcache IO, disabling!\n");
 		return 0;
 	}
 
@@ -2530,7 +2551,7 @@ have_op:
 
 	case OP_READ_DONTCACHE:
 		TRIM_OFF_LEN(offset, size, file_size);
-		if (dontcache_io)
+		if (read_dontcache_io)
 			doread(offset, size, RWF_DONTCACHE);
 		else
 			doread(offset, size, 0);
@@ -2543,7 +2564,7 @@ have_op:
 
 	case OP_WRITE_DONTCACHE:
 		TRIM_OFF_LEN(offset, size, maxfilelen);
-		if (dontcache_io)
+		if (write_dontcache_io)
 			dowrite(offset, size, RWF_DONTCACHE);
 		else
 			dowrite(offset, size, 0);
@@ -3433,7 +3454,8 @@ main(int argc, char **argv)
 				usage();
 			break;
 		case 'T':
-			dontcache_io = 0;
+			read_dontcache_io = 0;
+			write_dontcache_io = 0;
 			break;
 		case 'W':
 		        mapped_writes = 0;
@@ -3446,7 +3468,8 @@ main(int argc, char **argv)
 		case 'Z':
 			o_direct = O_DIRECT;
 			o_flags |= O_DIRECT;
-			dontcache_io = 0;
+			read_dontcache_io = 0;
+			write_dontcache_io = 0;
 			break;
 		case 254:  /* --duration */
 			if (!optarg) {
@@ -3661,8 +3684,10 @@ main(int argc, char **argv)
 		copy_range_calls = test_copy_range();
 	if (exchange_range_calls)
 		exchange_range_calls = test_exchange_range();
-	if (dontcache_io)
-		dontcache_io = test_dontcache_io();
+	if (read_dontcache_io)
+		read_dontcache_io = test_read_dontcache_io();
+	if (write_dontcache_io)
+		write_dontcache_io = test_write_dontcache_io();
 	if (do_atomic_writes)
 		do_atomic_writes = test_atomic_writes();
 
