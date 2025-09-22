@@ -1,0 +1,75 @@
+#! /bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2025 Chao Yu.  All Rights Reserved.
+#
+# FS QA Test No. f2fs/023
+#
+# This is a regression test:
+#
+. ./common/preamble
+_begin_fstest auto quick rw
+
+. ./common/attr
+
+_require_scratch_nocheck
+_require_scratch_shutdown
+_require_command $SQLITE3_PROG sqlite3
+_require_attrs user
+
+database=$SCRATCH_MNT/test.db
+loop_num=30
+record_num=30
+table=mytable
+payload=$(printf '%.0sA' {1..4096})
+_scratch_mkfs >> $seqres.full
+_scratch_mount
+
+for i in $(seq 1 $loop_num); do
+	rm -rf $database
+	echo "test#$i" >> $seqres.full
+	$SQLITE3_PROG $database "PRAGMA journal_mode=delete;" >> $seqres.full
+	$SQLITE3_PROG $database "PRAGMA synchronous=FULL;" >> $seqres.full
+	$SQLITE3_PROG $database "PRAGMA cache_size = -1000;" >> $seqres.full
+	$SQLITE3_PROG $database "PRAGMA cache_size;" >> $seqres.full
+
+	$SQLITE3_PROG $database "create table $table (tid INTEGER, id INTEGER, payload TEXT);" >> $seqres.full
+
+	rand=`shuf -i 1-$record_num -n 1`
+	for tid in $(seq 1 $record_num); do
+		insert_records=`shuf -i 10-3000 -n 1`
+
+		sql_command="begin;"
+		for id in $(seq 1 $insert_records); do
+			sql_command+="insert into $table values ($tid, $id, '$payload');"
+		done
+		sql_command+="commit;"
+
+		echo $sql_command | sqlite3 >> $seqres.full 2>&1
+
+		if [ "$tid" == "$rand" ]; then
+			_scratch_shutdown &
+		fi
+	done
+
+	_scratch_unmount
+	_scratch_mount
+
+	if [ ! -f $database ]; then
+		echo "database is not existed"
+		continue
+	fi
+
+	result=`$SQLITE3_PROG $database "PRAGMA integrity_check;"`
+	echo $result >> $seqres.full
+	if [[ $result != "ok" ]]; then
+		echo "database is corrupted after recovery"
+		exit
+	fi
+done
+
+_scratch_unmount
+
+echo "Silence is golden"
+
+status=0
+exit
