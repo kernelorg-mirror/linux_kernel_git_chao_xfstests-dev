@@ -121,7 +121,7 @@ LCFLAGS += -DNEED_INTERNAL_XFS_IOC_EXCHANGE_RANGE
 endif
 
 CFILES = $(TARGETS:=.c)
-LDIRT = $(TARGETS) fssum
+LDIRT = $(TARGETS) fssum t_f2fs_cow_race
 
 
 default: depend $(LDIRT) $(SUBDIRS)
@@ -133,6 +133,11 @@ include $(BUILDRULES)
 fssum: fssum.c md5.c
 	@echo "    [CC]    $@"
 	$(Q)$(LTLINK) fssum.c md5.c -o $@ $(CFLAGS) $(LDFLAGS) $(LDLIBS)
+
+t_f2fs_cow_race: t_f2fs_cow_race.c
+	@echo "    [CC]    $@"
+	$(Q)$(CC) $(CFLAGS) -pthread $< -o $@
+
 
 $(TARGETS): $(LIBTEST)
 	@echo "    [CC]    $@"

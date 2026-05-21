@@ -1,0 +1,58 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Copyright (c) 2026 Chao Yu <chao@kernel.org>
+#
+# FS QA Test No. f2fs/026
+#
+# Race condition in F2FS filesystem between Garbage Collection (GC) and
+# inode eviction during atomic writes, where GC can dereference a dangling
+# pointer to an inode that has been freed. This can result in a kernel NULL
+# pointer dereference or a Use-After-Free (UAF), leading to a kernel panic.
+#
+. ./common/preamble
+_begin_fstest auto quick
+
+_fixed_by_kernel_commit xxxxxxxxxxxx \
+	"f2fs: atomic: fix UAF issue on f2fs_inode_info.atomic_inode"
+
+# Import common functions.
+. ./common/filter
+
+# Real cleanup
+_cleanup()
+{
+	cd /
+	rm -r -f $tmp.*
+}
+
+_require_scratch
+_require_test_program "t_f2fs_cow_race"
+
+# This test requires true concurrency to trigger the race condition,
+# which is only possible on SMP systems with at least 2 CPUs.
+nr_cpus=$(getconf _NPROCESSORS_ONLN)
+if [ $nr_cpus -lt 2 ]; then
+	_notrun "This test requires at least 2 CPUs"
+fi
+
+# Format with a fixed 128MB size so that block/segment calculations
+# in the helper program remain accurate.
+_scratch_mkfs_sized $((128 * 1024 * 1024)) >> $seqres.full 2>&1
+
+# Mount with background_gc=off so background GC doesn't interfere.
+# We trigger GC synchronously from the helper program.
+_scratch_mount -o background_gc=off >> $seqres.full 2>&1
+
+dev_name=$(_short_dev $SCRATCH_DEV)
+sysfs_dir="/sys/fs/f2fs/$dev_name"
+
+# Run the race helper for 100 generations. On a vulnerable kernel,
+# this should trigger a kernel panic or UAF within a few dozen generations.
+# On a fixed kernel, it will complete without crashing.
+$here/src/t_f2fs_cow_race $SCRATCH_MNT $sysfs_dir 100 >> $seqres.full 2>&1
+
+_scratch_unmount >> $seqres.full 2>&1
+
+echo "Silence is golden"
+status=0
+exit
